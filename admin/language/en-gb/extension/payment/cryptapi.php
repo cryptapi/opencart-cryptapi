@@ -71,6 +71,7 @@ $_['entry_sort_order'] = 'Sort order';
 
 // Error
 $_['error_permission'] = 'Warning: You do not have permission to modify the CryptAPI payment module';
+$_['error_coin_list'] = 'Could not load the cryptocurrency list from CryptAPI, so the settings can\'t be saved right now. Reload this page in a few minutes.';
 
 // Help hints
 $_['help_cryptocurrencies'] = 'If you are using BlockBee you can choose if setting the receiving addresses here bellow or in your BlockBee settings page.<br/>In order to set the addresses on plugin settings, you need to select “Address Override” while creating the API key.<br/>In order to set the addresses on BlockBee settings, you need to NOT select “Address Override” while creating the API key.';
