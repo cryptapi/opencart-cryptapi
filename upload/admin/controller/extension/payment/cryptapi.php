@@ -72,7 +72,13 @@ class ControllerExtensionPaymentCryptapi extends Controller
         $this->load->model('setting/setting');
         $this->load->model('extension/payment/cryptapi');
 
-        if ($this->request->server['REQUEST_METHOD'] == 'POST') {
+        // The coin fields come from the API's coin list. If it failed to load,
+        // the form had no coin fields, and saving would wipe the saved coins.
+        $posted_coins = json_decode(html_entity_decode(isset($this->request->post['payment_cryptapi_cryptocurrencies_array_cache']) ? (string)$this->request->post['payment_cryptapi_cryptocurrencies_array_cache'] : '', ENT_QUOTES, 'UTF-8'), true);
+
+        if ($this->request->server['REQUEST_METHOD'] == 'POST' && (empty($posted_coins) || !is_array($posted_coins))) {
+            $this->error['warning'] = $this->language->get('error_coin_list');
+        } elseif ($this->request->server['REQUEST_METHOD'] == 'POST') {
             $this->model_setting_setting->editSetting('payment_cryptapi', $this->request->post);
 
             $this->session->data['success'] = $this->language->get('text_success');
@@ -149,7 +155,11 @@ class ControllerExtensionPaymentCryptapi extends Controller
          * Defining Cryptocurrencies
          */
 
-        $supported_coins = CryptAPIHelper::get_supported_coins();
+        $supported_coins = CryptAPIHelper::get_supported_coins() ?: [];
+
+        if (empty($supported_coins) && empty($data['error_warning'])) {
+            $data['error_warning'] = $this->language->get('error_coin_list');
+        }
 
         $data['payment_cryptapi_cryptocurrencies_array'] = $supported_coins;
 
