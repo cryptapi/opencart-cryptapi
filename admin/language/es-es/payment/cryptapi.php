@@ -79,6 +79,7 @@ $_['entry_sort_order'] = 'Orden';
 
 // Error
 $_['error_permission'] = 'Aviso: no tienes permiso para modificar el módulo de pago CryptAPI';
+$_['error_coin_list'] = 'No se pudo cargar la lista de criptomonedas desde CryptAPI, por lo que ahora no se pueden guardar los ajustes. Vuelve a cargar esta página en unos minutos.';
 
 // Help hints
 $_['help_cryptocurrencies'] = 'Activa las criptomonedas que quieres aceptar y configura una dirección de recepción para cada una.';

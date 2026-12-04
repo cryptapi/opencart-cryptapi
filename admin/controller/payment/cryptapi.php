@@ -27,8 +27,14 @@ class CryptAPI extends \Opencart\System\Engine\Controller
             $this->model_extension_cryptapi_payment_cryptapi->syncEvents();
         }
 
+        // The coin fields come from the API's coin list. If it failed to load,
+        // the form had no coin fields, and saving would wipe the saved coins.
+        $posted_coins = json_decode(html_entity_decode((string)($this->request->post['payment_cryptapi_cryptocurrencies_array_cache'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'), true);
+
         if (($this->request->server['REQUEST_METHOD'] == 'POST') && !$can_modify) {
             $this->error['warning'] = $this->language->get('error_permission');
+        } elseif (($this->request->server['REQUEST_METHOD'] == 'POST') && (empty($posted_coins) || !is_array($posted_coins))) {
+            $this->error['warning'] = $this->language->get('error_coin_list');
         } elseif (($this->request->server['REQUEST_METHOD'] == 'POST')) {
             $paid_statuses = [];
             if (isset($_POST['payment_cryptapi_paid_order_status_ids'])) {
@@ -163,7 +169,11 @@ class CryptAPI extends \Opencart\System\Engine\Controller
          * Defining Cryptocurrencies
          */
 
-        $supported_coins = \Opencart\Extension\CryptAPI\System\Library\CryptAPIHelper::get_supported_coins();
+        $supported_coins = \Opencart\Extension\CryptAPI\System\Library\CryptAPIHelper::get_supported_coins() ?: [];
+
+        if (empty($supported_coins) && empty($data['error_warning'])) {
+            $data['error_warning'] = $this->language->get('error_coin_list');
+        }
 
         $data['payment_cryptapi_cryptocurrencies_array'] = $supported_coins;
 

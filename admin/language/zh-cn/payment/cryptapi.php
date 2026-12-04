@@ -80,6 +80,7 @@ $_['entry_sort_order'] = '排序';
 
 // Error
 $_['error_permission'] = '警告:您没有修改 CryptAPI 支付模块的权限';
+$_['error_coin_list'] = '无法从 CryptAPI 加载加密货币列表，因此暂时无法保存设置。请几分钟后重新加载此页面。';
 
 // Help hints
 $_['help_cryptocurrencies'] = '启用您要接受的加密货币,并为每种加密货币设置收款地址。';

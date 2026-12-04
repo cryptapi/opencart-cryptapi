@@ -79,6 +79,7 @@ $_['entry_sort_order'] = 'Sortierreihenfolge';
 
 // Error
 $_['error_permission'] = 'Achtung: Sie haben keine Berechtigung, das CryptAPI-Zahlungsmodul zu ändern';
+$_['error_coin_list'] = 'Die Liste der Kryptowährungen konnte nicht von CryptAPI geladen werden, daher können die Einstellungen gerade nicht gespeichert werden. Laden Sie diese Seite in ein paar Minuten neu.';
 
 // Help hints
 $_['help_cryptocurrencies'] = 'Aktivieren Sie die Kryptowährungen, die Sie akzeptieren möchten, und legen Sie für jede eine Empfangsadresse fest.';
