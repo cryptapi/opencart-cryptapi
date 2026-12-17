@@ -25,10 +25,7 @@ $_['button_pay'] = 'Pay now';
 
 $_['branding_logo'] = '<img src="' . HTTPS_SERVER . 'image/catalog/cryptapi/payment_success.png" alt="cryptapi" style="width:122px;" />';
 $_['wallet_text'] = 'WALLET';
-$_['qr_code_text_open'] = 'Open QR CODE';
-$_['qr_code_text_close'] = 'Close QR CODE';
 
-$_['qrcode_show_text'] = 'Show the QR code';
 $_['qrcode_button_noamount_text'] = 'ADDRESS';
 $_['qrcode_button_amount_text'] = 'WITH AMOUNT';
 $_['qrcode_alt_value_text'] = 'QR Code with value';
@@ -39,7 +36,10 @@ $_['qrcode_alt_show_value_text'] = 'Show QR Code with value';
 $_['payment_notification'] = 'So far you sent %1s. Please send a new payment to complete the order, as requested above';
 $_['notification_remaining'] = 'For technical reasons, the minimum amount for each transaction is %1s, so we adjusted the value by adding the remaining to it.';
 
-$_['please_send_text'] = 'PLEASE SEND';
+$_['text_payment_prompt'] = 'Please complete your payment using the details below.';
+$_['text_min_amount'] = 'Minimum amount per transaction: %s';
+$_['text_exchange_fee'] = 'Note: If using an exchange please add the exchange fee to the sent amount. Exchanges usually deduct the fee from the sent amount.';
+$_['text_status_offline'] = 'We can\'t check your payment status right now. If you have already paid, your payment will still be recorded. Keep this page open or refresh it in a moment.';
 $_['payment_confirmed_text'] = 'Your payment has been confirmed!';
 $_['payment_order_cancelled'] = 'Order cancelled due to lack of payment.';
 $_['waiting_payment_text'] = 'Waiting for payment';

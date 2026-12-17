@@ -230,8 +230,18 @@ class ControllerExtensionPaymentCryptapi extends Controller
 
     public function pay()
     {
-        $this->document->addScript('catalog/view/javascript/cryptapi/js/cryptapi_script.js');
-        $this->document->addStyle('catalog/view/javascript/cryptapi/css/cryptapi_style.css');
+        // The file time in the address makes browsers fetch a changed file
+        // instead of pairing an old cached copy with the new page.
+        foreach (array('js/cryptapi_script.js', 'css/cryptapi_style.css') as $asset) {
+            $file = DIR_APPLICATION . 'view/javascript/cryptapi/' . $asset;
+            $href = 'catalog/view/javascript/cryptapi/' . $asset . '?v=' . (is_file($file) ? filemtime($file) : 0);
+
+            if (substr($asset, 0, 3) === 'js/') {
+                $this->document->addScript($href);
+            } else {
+                $this->document->addStyle($href);
+            }
+        }
 
         // In case the extension is disabled, do nothing
         if (!$this->config->get('payment_cryptapi_status')) {
@@ -282,8 +292,34 @@ class ControllerExtensionPaymentCryptapi extends Controller
             $crypto_allowed_value = true;
         }
 
-        $conversion_timer = ((int)$metaData['cryptapi_last_price_update'] + (int)$this->config->get('payment_cryptapi_refresh_values')) - time();
+        $conversion_timer = max(0, ((int)$metaData['cryptapi_last_price_update'] + (int)$this->config->get('payment_cryptapi_refresh_values')) - time());
         $cancel_timer = (int)$metaData['cryptapi_order_timestamp'] + (int)$this->config->get('payment_cryptapi_order_cancelation_timeout') - time();
+
+        // The coin's full name for the heading; the ticker if the saved list lacks it.
+        $coin_cache = json_decode(str_replace("&quot;", '"', (string)$this->config->get('payment_cryptapi_cryptocurrencies_array_cache')), true);
+        $coin_name = is_array($coin_cache) && isset($coin_cache[$cryptoCoin]['name']) && is_string($coin_cache[$cryptoCoin]['name'])
+            ? $coin_cache[$cryptoCoin]['name']
+            : strtoupper((string)$cryptoCoin);
+
+        // Which QR codes to show, and which one first. Coins without amount
+        // support only get the address code.
+        $qr_code_setting = (string)$this->config->get('payment_cryptapi_qrcode');
+        $show_qr_address = !$crypto_allowed_value || $qr_code_setting !== 'hide_without_ammount';
+        $show_qr_amount = $crypto_allowed_value && $qr_code_setting !== 'hide_ammount';
+        $qr_active = $show_qr_amount && (!$show_qr_address || $qr_code_setting === 'ammount') ? 'amount' : 'address';
+        $show_qr_tabs = !$crypto_allowed_value || ($show_qr_address && $show_qr_amount);
+
+        $qr_size = (int)$this->config->get('payment_cryptapi_qrcode_size');
+        if ($qr_size <= 0) {
+            $qr_size = 300;
+        }
+
+        $min_tx = (float)$metaData['cryptapi_min'];
+        $min_tx_notice = $min_tx > 0
+            ? rtrim(rtrim(number_format($min_tx, 8, '.', ''), '0'), '.') . ' ' . strtoupper((string)$cryptoCoin)
+            : '';
+
+        $address_in = (string)$metaData['cryptapi_address'];
 
         $params = [
             'module_path' => HTTPS_SERVER . 'image/catalog/cryptapi/',
@@ -292,25 +328,33 @@ class ControllerExtensionPaymentCryptapi extends Controller
             'currency_symbol_left' => $currencySymbolLeft,
             'currency_symbol_right' => $currencySymbolRight,
             'total' => floatval($total) < 0 ? 0 : floatval($total),
-            'address_in' => $metaData['cryptapi_address'],
+            'address_in' => $address_in,
             'crypto_coin' => $cryptoCoin,
             'crypto_value' => $metaData['cryptapi_total'],
             'ajax_url' => $ajaxUrl,
-            'qr_code_size' => $this->config->get('payment_cryptapi_qrcode_size'),
+            'qr_size' => $qr_size,
             'qr_code' => $metaData['cryptapi_qrcode'],
             'qr_code_value' => $metaData['cryptapi_qrcode_value'],
             'show_branding' => $this->config->get('payment_cryptapi_branding'),
-            'branding_logo' => HTTPS_SERVER . 'image/catalog/cryptapi/payment.png',
-            'qr_code_setting' => $this->config->get('payment_cryptapi_qrcode'),
+            'branding_logo' => HTTPS_SERVER . 'catalog/view/javascript/cryptapi/css/files/200_logo_ca.png',
+            'show_qr_address' => $show_qr_address,
+            'show_qr_amount' => $show_qr_amount,
+            'show_qr_tabs' => $show_qr_tabs,
+            'qr_active' => $qr_active,
+            'coin_name' => $coin_name,
+            // pay() only opens orders still waiting for payment.
+            'show_payment_prompt' => !(int)$metaData['cryptapi_cancelled'] && trim($address_in) !== '',
             'order_timestamp' => $order['total'],
             'order_cancelation_timeout' => $this->config->get('payment_cryptapi_order_cancelation_timeout'),
             'refresh_value_interval' => $this->config->get('payment_cryptapi_refresh_values'),
             'last_price_update' => $metaData['cryptapi_last_price_update'],
             'min_tx' => $metaData['cryptapi_min'],
-            'min_tx_notice' => (string)$metaData['cryptapi_min'] . ' ' . strtoupper($cryptoCoin),
+            'min_tx_notice' => $min_tx_notice,
             'color_scheme' => $this->config->get('payment_cryptapi_color_scheme'),
             'conversion_timer' => (int)$conversion_timer,
+            'conversion_timer_text' => $conversion_timer >= 3600 ? gmdate('H:i:s', $conversion_timer) : gmdate('i:s', $conversion_timer),
             'cancel_timer' => (int)$cancel_timer,
+            'cancel_timer_text' => gmdate('H:i', max(0, (int)$cancel_timer)),
             'crypto_allowed_value' => $crypto_allowed_value,
         ];
 
@@ -437,6 +481,8 @@ class ControllerExtensionPaymentCryptapi extends Controller
         $data = [
             'is_paid' => $this->isOrderPaid($order),
             'is_pending' => $cryptapi_pending,
+            // The "complete your payment" line shows only while the order waits for payment.
+            'prompt_order_eligible' => (int)$order['order_status_id'] === (int)$this->config->get('payment_cryptapi_order_status_id') && (float)$metaData['cryptapi_total_fiat'] > 0,
             'crypto_total' => floatval($metaData['cryptapi_total']),
             'qr_code_value' => $metaData['cryptapi_qrcode_value'],
             'cancelled' => (int)$metaData['cryptapi_cancelled'],
@@ -445,7 +491,7 @@ class ControllerExtensionPaymentCryptapi extends Controller
             'coin' => strtoupper($metaData['cryptapi_currency']),
             'show_min_fee' => $showMinFee,
             'order_history' => $history,
-            'already_paid' => $currencySymbolLeft . $already_paid . $currencySymbolRight,
+            'already_paid' => $already_paid,   // crypto amount: no fiat symbols
             'already_paid_fiat' => floatval($already_paid_fiat) <= 0 ? 0 : floatval($already_paid_fiat), true, false,
             'counter' => (string)$counter_calc,
             'fiat_symbol_left' => $currencySymbolLeft,
