@@ -28,10 +28,7 @@ $_['text_status_offline'] = 'Сейчас не удаётся проверить
 
 $_['branding_logo'] = '<img src="' . HTTP_SERVER . 'image/catalog/cryptapi/payment_success.png" alt="cryptapi" style="width:122px;" />';
 $_['wallet_text'] = 'КОШЕЛЁК';
-$_['qr_code_text_open'] = 'Открыть QR-код';
-$_['qr_code_text_close'] = 'Закрыть QR-код';
 
-$_['qrcode_show_text'] = 'Показать QR-код';
 $_['qrcode_button_noamount_text'] = 'АДРЕС';
 $_['qrcode_button_amount_text'] = 'С СУММОЙ';
 $_['qrcode_alt_value_text'] = 'QR-код с суммой';
@@ -42,7 +39,9 @@ $_['qrcode_alt_show_value_text'] = 'Показать QR-код с суммой';
 $_['payment_notification'] = 'На данный момент вы отправили %1s. Пожалуйста, отправьте новый платёж для завершения заказа, как указано выше';
 $_['notification_remaining'] = 'По техническим причинам минимальная сумма для каждой транзакции — %1s, поэтому мы скорректировали значение, добавив остаток.';
 
-$_['please_send_text'] = 'ПОЖАЛУЙСТА, ОТПРАВЬТЕ';
+$_['text_payment_prompt'] = 'Пожалуйста, завершите оплату, используя указанные ниже данные.';
+$_['text_min_amount'] = 'Минимальная сумма за транзакцию: %s';
+$_['text_exchange_fee'] = 'Примечание: Если вы используете биржу, добавьте комиссию биржи к отправляемой сумме. Биржи обычно вычитают комиссию из отправленной суммы.';
 $_['payment_confirmed_text'] = 'Ваш платёж подтверждён!';
 $_['payment_order_cancelled'] = 'Заказ отменён из-за отсутствия оплаты.';
 $_['waiting_payment_text'] = 'Ожидание платежа';

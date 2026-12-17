@@ -27,10 +27,7 @@ $_['text_status_offline'] = 'Der Zahlungsstatus kann gerade nicht abgerufen werd
 
 $_['branding_logo'] = '<img src="' . HTTP_SERVER . 'image/catalog/cryptapi/payment_success.png" alt="cryptapi" style="width:122px;" />';
 $_['wallet_text'] = 'WALLET';
-$_['qr_code_text_open'] = 'QR-Code öffnen';
-$_['qr_code_text_close'] = 'QR-Code schließen';
 
-$_['qrcode_show_text'] = 'QR-Code anzeigen';
 $_['qrcode_button_noamount_text'] = 'ADRESSE';
 $_['qrcode_button_amount_text'] = 'MIT BETRAG';
 $_['qrcode_alt_value_text'] = 'QR-Code mit Betrag';
@@ -41,7 +38,9 @@ $_['qrcode_alt_show_value_text'] = 'QR-Code mit Betrag anzeigen';
 $_['payment_notification'] = 'Bisher haben Sie %1s gesendet. Bitte senden Sie eine neue Zahlung, um die Bestellung abzuschließen, wie oben angegeben';
 $_['notification_remaining'] = 'Aus technischen Gründen beträgt der Mindestbetrag für jede Transaktion %1s; wir haben den Wert daher um den Restbetrag angepasst.';
 
-$_['please_send_text'] = 'BITTE SENDEN';
+$_['text_payment_prompt'] = 'Bitte schließen Sie Ihre Zahlung mit den unten stehenden Angaben ab.';
+$_['text_min_amount'] = 'Mindestbetrag pro Transaktion: %s';
+$_['text_exchange_fee'] = 'Hinweis: Wenn Sie eine Börse nutzen, fügen Sie bitte die Börsengebühr zum überwiesenen Betrag hinzu. Börsen ziehen die Gebühr in der Regel vom überwiesenen Betrag ab.';
 $_['payment_confirmed_text'] = 'Ihre Zahlung wurde bestätigt!';
 $_['payment_order_cancelled'] = 'Bestellung wegen fehlender Zahlung storniert.';
 $_['waiting_payment_text'] = 'Warte auf Zahlung';

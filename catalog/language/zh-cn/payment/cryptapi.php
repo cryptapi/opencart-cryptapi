@@ -28,10 +28,7 @@ $_['text_status_offline'] = '目前无法查询您的支付状态。如果您已
 
 $_['branding_logo'] = '<img src="' . HTTP_SERVER . 'image/catalog/cryptapi/payment_success.png" alt="cryptapi" style="width:122px;" />';
 $_['wallet_text'] = '钱包';
-$_['qr_code_text_open'] = '打开二维码';
-$_['qr_code_text_close'] = '关闭二维码';
 
-$_['qrcode_show_text'] = '显示二维码';
 $_['qrcode_button_noamount_text'] = '地址';
 $_['qrcode_button_amount_text'] = '含金额';
 $_['qrcode_alt_value_text'] = '含金额的二维码';
@@ -42,7 +39,9 @@ $_['qrcode_alt_show_value_text'] = '显示含金额的二维码';
 $_['payment_notification'] = '到目前为止您已发送 %1s。请按上述要求再发送一笔以完成订单';
 $_['notification_remaining'] = '由于技术原因,每笔交易的最小金额为 %1s,因此我们已将剩余金额加入。';
 
-$_['please_send_text'] = '请发送';
+$_['text_payment_prompt'] = '请使用以下信息完成付款。';
+$_['text_min_amount'] = '每笔交易最低金额：%s';
+$_['text_exchange_fee'] = '注意：如果使用交易所，请将交易手续费添加到发送金额中。交易所通常会从发送金额中扣除手续费。';
 $_['payment_confirmed_text'] = '您的支付已确认!';
 $_['payment_order_cancelled'] = '订单因未支付而被取消。';
 $_['waiting_payment_text'] = '等待支付';

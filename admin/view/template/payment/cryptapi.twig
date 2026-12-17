@@ -321,24 +321,6 @@
                                 </div>
                             </div>
                             <div class="row mb-3">
-                                <label class="col-sm-2 col-form-label" for="cryptapi_qrcode_default">
-                                    {{ qrcode_default }}
-                                </label>
-                                <div class="col-sm-10">
-                                    <div class="input-group">
-                                        <select name="payment_cryptapi_qrcode_default" id="cryptapi_qrcode_default" class="form-select">
-                                            {% if payment_cryptapi_qrcode_default is empty or payment_cryptapi_qrcode_default != '0' %}
-                                                <option value="1" selected="selected">{{ text_enabled }}</option>
-                                                <option value="0">{{ text_disabled }}</option>
-                                            {% else %}
-                                                <option value="1">{{ text_enabled }}</option>
-                                                <option value="0" selected="selected">{{ text_disabled }}</option>
-                                            {% endif %}
-                                        </select>
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="row mb-3">
                                 <label class="col-sm-2 col-form-label" data-bs-toggle="tooltip" data-bs-placement="right" for="cryptapi_qrcode" title="{{ text_qrcode }}">
                                     {{ qrcode }}
                                     {{ info_icon }}

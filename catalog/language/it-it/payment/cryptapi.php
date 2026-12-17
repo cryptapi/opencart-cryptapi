@@ -27,10 +27,7 @@ $_['text_status_offline'] = 'Al momento non riusciamo a verificare lo stato del 
 
 $_['branding_logo'] = '<img src="' . HTTP_SERVER . 'image/catalog/cryptapi/payment_success.png" alt="cryptapi" style="width:122px;" />';
 $_['wallet_text'] = 'PORTAFOGLIO';
-$_['qr_code_text_open'] = 'Apri QR code';
-$_['qr_code_text_close'] = 'Chiudi QR code';
 
-$_['qrcode_show_text'] = 'Mostra il QR code';
 $_['qrcode_button_noamount_text'] = 'INDIRIZZO';
 $_['qrcode_button_amount_text'] = 'CON IMPORTO';
 $_['qrcode_alt_value_text'] = 'QR code con valore';
@@ -41,7 +38,9 @@ $_['qrcode_alt_show_value_text'] = 'Mostra QR code con valore';
 $_['payment_notification'] = 'Finora hai inviato %1s. Invia un nuovo pagamento per completare l\'ordine, come richiesto sopra';
 $_['notification_remaining'] = 'Per motivi tecnici, l\'importo minimo per ogni transazione è %1s, quindi abbiamo aggiustato il valore aggiungendo il restante.';
 
-$_['please_send_text'] = 'INVIA';
+$_['text_payment_prompt'] = 'Completa il pagamento utilizzando i dati riportati di seguito.';
+$_['text_min_amount'] = 'Importo minimo per transazione: %s';
+$_['text_exchange_fee'] = 'Nota: Se utilizzi un exchange, aggiungi la commissione dell’exchange all’importo inviato. Gli exchange solitamente detraggono la commissione dall’importo inviato.';
 $_['payment_confirmed_text'] = 'Il tuo pagamento è stato confermato!';
 $_['payment_order_cancelled'] = 'Ordine annullato per mancanza di pagamento.';
 $_['waiting_payment_text'] = 'In attesa del pagamento';

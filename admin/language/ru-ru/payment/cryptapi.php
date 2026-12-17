@@ -44,7 +44,6 @@ $_['entry_status'] = 'Статус';
 
 $_['branding'] = 'Показывать логотип и кредиты CryptAPI под QR-кодом';
 
-$_['qrcode_default'] = 'Показать QR-код';
 $_['qrcode'] = 'Какой QR-код показывать';
 $_['qrcode_size'] = 'Размер QR-кода';
 $_['qrcode_without_ammount'] = 'По умолчанию без суммы';

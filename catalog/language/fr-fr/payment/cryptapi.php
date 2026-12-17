@@ -27,10 +27,7 @@ $_['text_status_offline'] = 'Impossible de vérifier l\'état de votre paiement 
 
 $_['branding_logo'] = '<img src="' . HTTP_SERVER . 'image/catalog/cryptapi/payment_success.png" alt="cryptapi" style="width:122px;" />';
 $_['wallet_text'] = 'PORTEFEUILLE';
-$_['qr_code_text_open'] = 'Ouvrir le QR code';
-$_['qr_code_text_close'] = 'Fermer le QR code';
 
-$_['qrcode_show_text'] = 'Afficher le QR code';
 $_['qrcode_button_noamount_text'] = 'ADRESSE';
 $_['qrcode_button_amount_text'] = 'AVEC MONTANT';
 $_['qrcode_alt_value_text'] = 'QR code avec valeur';
@@ -41,7 +38,9 @@ $_['qrcode_alt_show_value_text'] = 'Afficher le QR code avec valeur';
 $_['payment_notification'] = 'Jusqu\'à présent, vous avez envoyé %1s. Veuillez envoyer un nouveau paiement pour compléter la commande, comme demandé ci-dessus';
 $_['notification_remaining'] = 'Pour des raisons techniques, le montant minimum pour chaque transaction est %1s ; nous avons donc ajusté la valeur en y ajoutant le restant.';
 
-$_['please_send_text'] = 'VEUILLEZ ENVOYER';
+$_['text_payment_prompt'] = 'Veuillez finaliser votre paiement à l’aide des informations ci-dessous.';
+$_['text_min_amount'] = 'Montant minimum par transaction : %s';
+$_['text_exchange_fee'] = 'Remarque : Si vous utilisez une plateforme d’échange, veuillez ajouter les frais de celle-ci au montant envoyé. Les plateformes d’échange déduisent généralement les frais du montant envoyé.';
 $_['payment_confirmed_text'] = 'Votre paiement a été confirmé !';
 $_['payment_order_cancelled'] = 'Commande annulée faute de paiement.';
 $_['waiting_payment_text'] = 'En attente du paiement';

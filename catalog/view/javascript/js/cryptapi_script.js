@@ -1,373 +1,713 @@
 // CryptAPI payment page. Plain JavaScript on purpose: themes and speed plugins
-// often load jQuery late or defer it, which used to stop the status checks and
-// leave the page loading forever.
-(function () {
+// often load jQuery late or defer it, which used to stop the status checks.
+(() => {
     'use strict';
 
-    var POLL_INTERVAL = 5000;
-    var REQUEST_TIMEOUT = 10000;
-    var FAILURES_BEFORE_NOTICE = 3;
+    const INITIAL_DELAY_MS = 500;
+    const POLL_INTERVAL_MS = 5000;
+    const POLL_TIMEOUT_MS = 10000;
+    const FAILURES_BEFORE_NOTICE = 3;
+    const COPY_FEEDBACK_MS = 5000;
+    const STATE_DELAY_MS = 300;
+    const SLIDE_MS = 200;
 
-    var started = false;
+    const NAMED_ENTITIES = {
+        euro: '\u20AC', pound: '\u00A3', yen: '\u00A5',
+        cent: '\u00A2', curren: '\u00A4', nbsp: '\u00A0', amp: '&',
+    };
 
-    function all(selector) {
-        return Array.prototype.slice.call(document.querySelectorAll(selector));
-    }
+    const uiInitialized = new WeakSet();
+    const pollerInitialized = new WeakSet();
+    const panelControllers = new WeakMap();
+    const transitionTimers = new WeakMap();
+    const sectionState = new WeakMap();
 
-    function first(selector) {
-        return document.querySelector(selector);
-    }
+    const isValidFlag = (v) => typeof v === 'boolean' || v === 0 || v === 1 || v === '0' || v === '1';
+    const isTruthyFlag = (v) => v === true || v === 1 || v === '1';
+    const isDisplayAmount = (v) =>
+        (typeof v === 'number' && Number.isFinite(v)) ||
+        (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v.trim())));
 
-    function show(el) {
-        if (el) el.style.display = '';
-    }
-
-    function hide(el) {
-        if (el) el.style.display = 'none';
-    }
-
-    function isHidden(el) {
-        return window.getComputedStyle(el).display === 'none';
-    }
-
-    function remove(selector) {
-        all(selector).forEach(function (el) {
-            el.parentNode.removeChild(el);
+    function decodeCurrencySymbol(raw) {
+        if (raw == null) return '';
+        return String(raw).replace(/&(?:#(\d+)|#x([0-9a-fA-F]+)|([a-zA-Z]+));/g, (m, dec, hex, named) => {
+            if (dec || hex) {
+                const code = parseInt(dec || hex, dec ? 10 : 16);
+                return code > 0 && code <= 0x10FFFF ? String.fromCodePoint(code) : m;
+            }
+            const key = named.toLowerCase();
+            return Object.prototype.hasOwnProperty.call(NAMED_ENTITIES, key) ? NAMED_ENTITIES[key] : m;
         });
+    }
+
+    // OpenCart keeps a currency's symbol in two parts, one for each side of the amount.
+    function withFiatSymbols(amount, data) {
+        return decodeCurrencySymbol(data.fiat_symbol_left) + String(amount) + decodeCurrencySymbol(data.fiat_symbol_right);
     }
 
     // url->link() uses the store URL from settings. If that says http:// while the
     // page is served over https (common behind a proxy), the browser blocks the
     // request as mixed content. Same host, so upgrade it.
     function statusUrl(raw) {
-        var url = new URL(raw, window.location.href);
-
-        if (window.location.protocol === 'https:' && url.protocol === 'http:' && url.host === window.location.host) {
-            url.protocol = 'https:';
-        }
-
-        return url.toString();
-    }
-
-    function fetchJson(url) {
-        var controller = window.AbortController ? new AbortController() : null;
-        var timer = controller ? setTimeout(function () { controller.abort(); }, REQUEST_TIMEOUT) : null;
-
-        return fetch(url, {
-            credentials: 'same-origin',
-            cache: 'no-store',
-            headers: {'Accept': 'application/json'},
-            signal: controller ? controller.signal : undefined
-        }).then(function (response) {
-            if (!response.ok) throw new Error('HTTP ' + response.status);
-            return response.json();
-        }).then(function (data) {
-            if (!data || data.error) throw new Error((data && data.error) || 'empty response');
-            return data;
-        }).finally(function () {
-            if (timer) clearTimeout(timer);
-        });
-    }
-
-    function renderHistory(history, data) {
-        var table = first('.ca_history_fill');
-        var entries = Object.keys(history);
-
-        if (!table || !entries.length) return;
-
-        show(first('.ca_history'));
-
-        all('.ca_history_fill tr:not(.ca_history_header)').forEach(function (row) {
-            row.parentNode.removeChild(row);
-        });
-
-        var tbody = table.tBodies[0] || table;
-
-        entries.forEach(function (key) {
-            var value = history[key];
-            var when = new Date(value.timestamp * 1000);
-            var lang = document.documentElement.lang || undefined;
-            var row = document.createElement('tr');
-
-            var timeCell = document.createElement('td');
-            timeCell.appendChild(document.createTextNode(when.toLocaleTimeString(lang)));
-            var date = document.createElement('span');
-            date.className = 'ca_history_date';
-            date.textContent = when.toLocaleDateString(lang);
-            timeCell.appendChild(date);
-
-            var paidCell = document.createElement('td');
-            paidCell.textContent = value.value_paid + ' ' + data.coin;
-
-            var fiatCell = document.createElement('td');
-            var fiat = document.createElement('strong');
-            fiat.textContent = data.fiat_symbol_left + value.value_paid_fiat + data.fiat_symbol_right;
-            fiatCell.appendChild(fiat);
-
-            row.appendChild(timeCell);
-            row.appendChild(paidCell);
-            row.appendChild(fiatCell);
-            tbody.appendChild(row);
-        });
-    }
-
-    // Returns true once the page reached a final state (paid or cancelled).
-    function render(data) {
-        var waitingPayment = first('.waiting_payment');
-        var waitingNetwork = first('.waiting_network');
-        var paymentDone = first('.payment_done');
-
-        all('.ca_value').forEach(function (el) { el.textContent = data.remaining; });
-        all('.ca_fiat_total').forEach(function (el) { el.textContent = data.fiat_remaining; });
-        all('.ca_copy.ca_details_copy').forEach(function (el) { el.setAttribute('data-tocopy', data.remaining); });
-
-        if (data.qr_code_value) {
-            all('.ca_qrcode.value').forEach(function (el) { el.src = 'data:image/png;base64,' + data.qr_code_value; });
-        }
-
-        if (data.show_min_fee === 1) {
-            show(first('.ca_notification_remaining'));
-        } else {
-            hide(first('.ca_notification_remaining'));
-        }
-
-        if (data.remaining !== data.crypto_total) {
-            show(first('.ca_notification_payment_received'));
-            remove('.ca_notification_cancel');
-
-            var amount = first('.ca_notification_ammount');
-            if (amount) {
-                var fiat = document.createElement('strong');
-                fiat.textContent = data.fiat_symbol_left + data.already_paid_fiat + data.fiat_symbol_right;
-                amount.textContent = data.already_paid + ' ' + data.coin + ' (';
-                amount.appendChild(fiat);
-                amount.appendChild(document.createTextNode(')'));
+        try {
+            const url = new URL(raw, window.location.href);
+            if (window.location.protocol === 'https:' && url.protocol === 'http:' && url.host === window.location.host) {
+                url.protocol = 'https:';
             }
-        }
-
-        if (data.order_history) {
-            renderHistory(data.order_history, data);
-        }
-
-        if (first('.ca_time_refresh')) {
-            // The server counter is the source of truth for "seconds until the next
-            // rate refresh". Re-sync when the local one expired or drifted by more
-            // than a poll, so a refresh shows at once and the timer can't stick at 0.
-            var timer = first('.ca_time_seconds_count');
-            var serverCounter = parseInt(data.counter, 10);
-            var localSeconds = parseInt(timer.getAttribute('data-seconds'), 10);
-
-            if (isNaN(serverCounter) || serverCounter < 0) serverCounter = 0;
-            if (isNaN(localSeconds)) localSeconds = 0;
-
-            if (localSeconds <= 0 || Math.abs(localSeconds - serverCounter) > 3) {
-                timer.setAttribute('data-seconds', serverCounter);
-            }
-        }
-
-        if (data.cancelled === 1) {
-            remove('.ca_loader');
-            hide(first('.ca_payments_wrapper'));
-            show(first('.ca_payment_cancelled'));
-            hide(first('.ca_progress'));
-            return true;
-        }
-
-        if (data.is_paid) {
-            [waitingPayment, waitingNetwork, paymentDone].forEach(function (el) { if (el) el.classList.add('done'); });
-            remove('.ca_loader');
-            remove('.ca_payment_notification:not(.ca_status_offline)');
-
-            setTimeout(function () {
-                hide(first('.ca_payments_wrapper'));
-                hide(first('.ca_payment_processing'));
-                show(first('.ca_payment_confirmed'));
-            }, 300);
-
-            return true;
-        }
-
-        if (data.is_pending === 1) {
-            [waitingPayment, waitingNetwork].forEach(function (el) { if (el) el.classList.add('done'); });
-            remove('.ca_loader');
-            remove('.ca_payment_notification:not(.ca_status_offline)');
-
-            setTimeout(function () {
-                hide(first('.ca_payments_wrapper'));
-                show(first('.ca_payment_processing'));
-            }, 300);
-        }
-
-        return false;
-    }
-
-    function startPolling(rawUrl) {
-        if (started || !rawUrl) return;
-        started = true;
-
-        var url = statusUrl(rawUrl);
-        var failures = 0;
-
-        // Schedule the next check only after this one finishes, so a slow store
-        // never piles up requests.
-        function poll() {
-            fetchJson(url).then(function (data) {
-                failures = 0;
-                hide(first('.ca_status_offline'));
-
-                if (!render(data)) {
-                    setTimeout(poll, POLL_INTERVAL);
-                }
-            }).catch(function (error) {
-                failures++;
-
-                if (failures >= FAILURES_BEFORE_NOTICE) {
-                    show(first('.ca_status_offline'));
-                }
-
-                if (window.console) console.log('CryptAPI status check failed:', error);
-                setTimeout(poll, POLL_INTERVAL);
-            });
-        }
-
-        poll();
-    }
-
-    function pad(number) {
-        return String(Math.floor(number)).padStart(2, '0');
-    }
-
-    function tickTimers() {
-        var refresh = first('.ca_time_seconds_count');
-
-        if (first('.ca_time_refresh') && refresh) {
-            var seconds = parseInt(refresh.getAttribute('data-seconds'), 10) - 1;
-
-            if (isNaN(seconds) || seconds <= 0) {
-                refresh.setAttribute('data-seconds', 0);
-                refresh.textContent = '00:00';
-            } else {
-                refresh.setAttribute('data-seconds', seconds);
-                refresh.textContent = seconds <= 30
-                    ? refresh.getAttribute('data-soon')
-                    : pad(seconds % 3600 / 60) + ':' + pad(seconds % 60);
-            }
-        }
-
-        var notice = first('.ca_notification_cancel');
-        var cancel = first('.ca_cancel_timer');
-
-        if (notice && cancel) {
-            var left = parseInt(cancel.getAttribute('data-timestamp'), 10) - 1;
-
-            if (isNaN(left) || left <= 0) {
-                cancel.setAttribute('data-timestamp', 0);
-            } else if (left <= 60) {
-                var strong = document.createElement('strong');
-                strong.textContent = notice.getAttribute('data-text');
-                notice.textContent = '';
-                notice.appendChild(strong);
-            } else {
-                cancel.setAttribute('data-timestamp', left);
-                cancel.textContent = pad(left / 3600) + ':' + pad(left % 3600 / 60);
-            }
+            return url.toString();
+        } catch (e) {
+            return raw;
         }
     }
 
-    function copyToClipboard(text) {
-        if (navigator.clipboard && window.isSecureContext) {
-            navigator.clipboard.writeText(text).catch(function () { legacyCopy(text); });
+    function isValidStatusPayload(data) {
+        if (!data || typeof data !== 'object' || Array.isArray(data) || data.status === 'error' || data.error) {
+            return false;
+        }
+        if (!('is_paid' in data) && !('cancelled' in data) && !('is_pending' in data)) {
+            return false;
+        }
+        if (
+            ('is_paid' in data && !isValidFlag(data.is_paid)) ||
+            ('cancelled' in data && !isValidFlag(data.cancelled)) ||
+            ('is_pending' in data && !isValidFlag(data.is_pending))
+        ) {
+            return false;
+        }
+        if (!isTruthyFlag(data.is_paid) && !isTruthyFlag(data.cancelled) && !isTruthyFlag(data.is_pending)) {
+            return isDisplayAmount(data.remaining) || isDisplayAmount(data.fiat_remaining) || Boolean(data.order_history);
+        }
+        return true;
+    }
+
+    const prefersReducedMotion = () =>
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function isVisible(el) {
+        if (!el || el.style.display === 'none') return false;
+        if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+            try { return window.getComputedStyle(el).display !== 'none'; } catch (e) {}
+        }
+        return true;
+    }
+
+    function clearTransition(el) {
+        const timer = transitionTimers.get(el);
+        if (timer) {
+            clearTimeout(timer);
+            transitionTimers.delete(el);
+        }
+        sectionState.delete(el);
+        el.style.transition = '';
+        el.style.maxHeight = '';
+        el.style.overflow = '';
+        el.style.opacity = '';
+    }
+
+    function animateSection(el, show, displayValue, durationMs) {
+        if (!el) return;
+        const alreadyDone = show
+            ? isVisible(el) && sectionState.get(el) !== 'hiding'
+            : !isVisible(el);
+        clearTransition(el);
+        if (alreadyDone) {
+            if (!show) el.style.display = 'none';
+            return;
+        }
+        if (show) el.style.display = displayValue !== undefined ? displayValue : 'block';
+
+        const height = el.scrollHeight || el.offsetHeight || 0;
+        if (!durationMs || prefersReducedMotion() || height <= 0 || typeof requestAnimationFrame !== 'function') {
+            if (!show) el.style.display = 'none';
             return;
         }
 
-        legacyCopy(text);
+        const state = show ? 'showing' : 'hiding';
+        sectionState.set(el, state);
+        el.style.overflow = 'hidden';
+        el.style.maxHeight = show ? '0px' : `${height}px`;
+        el.style.opacity = show ? '0' : '1';
+        el.style.transition = `max-height ${durationMs}ms ease, opacity ${durationMs}ms ease`;
+        void el.offsetHeight;
+
+        requestAnimationFrame(() => {
+            if (sectionState.get(el) !== state) return;
+            el.style.maxHeight = show ? `${el.scrollHeight || height}px` : '0px';
+            el.style.opacity = show ? '1' : '0';
+        });
+
+        transitionTimers.set(el, setTimeout(() => {
+            clearTransition(el);
+            if (!show) el.style.display = 'none';
+        }, durationMs + 50));
     }
 
-    function legacyCopy(text) {
-        var textarea = document.createElement('textarea');
-        textarea.textContent = text;
-        textarea.style.position = 'fixed';
-        document.body.appendChild(textarea);
-        textarea.select();
+    const showSection = (el, displayValue, durationMs) => animateSection(el, true, displayValue, durationMs);
+    const hideSection = (el, durationMs) => animateSection(el, false, 'none', durationMs);
 
+    function removeAll(panel, selector) {
+        panel.querySelectorAll(selector).forEach((node) => {
+            if (node.parentNode) node.parentNode.removeChild(node);
+        });
+    }
+
+    function fallbackCopyText(text) {
+        if (typeof window !== 'undefined' && window.clipboardData && typeof window.clipboardData.setData === 'function') {
+            try { return Boolean(window.clipboardData.setData('Text', text)); } catch (e) { return false; }
+        }
+        if (typeof document.execCommand !== 'function') return false;
+
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.setAttribute('aria-hidden', 'true');
+        textarea.style.position = 'fixed';
+        textarea.style.top = '-9999px';
+        textarea.style.left = '-9999px';
+        textarea.style.opacity = '0';
+
+        const activeEl = document.activeElement;
+        document.body.appendChild(textarea);
         try {
-            document.execCommand('copy');
+            if (typeof textarea.focus === 'function') {
+                try { textarea.focus({ preventScroll: true }); } catch (e) { textarea.focus(); }
+            }
+            if (typeof textarea.select === 'function') textarea.select();
+            if (typeof textarea.setSelectionRange === 'function') textarea.setSelectionRange(0, text.length);
+            return document.execCommand('copy') === true;
         } catch (e) {
-            if (window.console) console.warn('Copy to clipboard failed.', e);
+            return false;
         } finally {
-            document.body.removeChild(textarea);
+            if (textarea.parentNode) textarea.parentNode.removeChild(textarea);
+            if (activeEl && typeof activeEl.focus === 'function') {
+                try { activeEl.focus({ preventScroll: true }); } catch (e) {}
+            }
         }
     }
 
-    function bindControls() {
-        all('.ca_qrcode_btn').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                all('.ca_qrcode_btn').forEach(function (b) { b.classList.remove('active'); });
-                btn.classList.add('active');
+    async function copyText(text) {
+        if (typeof text !== 'string' || text === '') return false;
+        if (
+            typeof navigator !== 'undefined' &&
+            navigator.clipboard &&
+            typeof navigator.clipboard.writeText === 'function' &&
+            (typeof window === 'undefined' || window.isSecureContext !== false)
+        ) {
+            try {
+                await navigator.clipboard.writeText(text);
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+        return fallbackCopyText(text);
+    }
 
-                var withValue = !btn.classList.contains('no_value');
-                all('.ca_qrcode.no_value').forEach(withValue ? hide : show);
-                all('.ca_qrcode.value').forEach(withValue ? show : hide);
-            });
+    function renderHistory(panel, data) {
+        const historyBox = panel.querySelector('.ca_history');
+        const table = panel.querySelector('.ca_history_fill');
+        const rawHistory = data.order_history;
+        if (!historyBox || !table || !rawHistory || typeof rawHistory !== 'object') return;
+
+        const entries = (Array.isArray(rawHistory) ? rawHistory : Object.values(rawHistory))
+            .filter((item) => item && typeof item === 'object');
+
+        const headerRow = table.querySelector('tr.ca_history_header');
+        const rowContainer = (headerRow && headerRow.parentNode) || (table.tBodies && table.tBodies[0]) || table;
+
+        Array.from(table.querySelectorAll('tr')).forEach((tr) => {
+            if (!tr.classList.contains('ca_history_header') && tr.parentNode) {
+                tr.parentNode.removeChild(tr);
+            }
         });
 
-        all('.ca_show_qr').forEach(function (link) {
-            link.addEventListener('click', function (e) {
-                e.preventDefault();
+        if (entries.length === 0) {
+            historyBox.style.display = 'none';
+            return;
+        }
 
-                var wrapper = first('.ca_qrcode_wrapper');
-                var open = first('.ca_show_qr_open');
-                var close = first('.ca_show_qr_close');
-                var wasActive = link.classList.contains('active');
+        historyBox.style.display = 'block';
+        const lang = (document.documentElement && document.documentElement.lang) || undefined;
+        const coin = data.coin != null ? String(data.coin) : '';
+        const frag = document.createDocumentFragment();
 
-                if (wrapper) {
-                    if (isHidden(wrapper)) show(wrapper); else hide(wrapper);
+        entries.forEach((value) => {
+            let time = '';
+            let date = '';
+            const ts = Number(value.timestamp);
+            if (Number.isFinite(ts) && ts > 0) {
+                const d = new Date(ts * 1000);
+                try {
+                    time = d.toLocaleTimeString(lang);
+                    date = d.toLocaleDateString(lang);
+                } catch (e) {
+                    time = d.toLocaleTimeString();
+                    date = d.toLocaleDateString();
+                }
+            }
+
+            const tr = document.createElement('tr');
+            const tdTime = document.createElement('td');
+            tdTime.appendChild(document.createTextNode(time));
+            const dateSpan = document.createElement('span');
+            dateSpan.className = 'ca_history_date';
+            dateSpan.textContent = date;
+            tdTime.appendChild(dateSpan);
+
+            const tdPaid = document.createElement('td');
+            const paidText = value.value_paid != null ? String(value.value_paid) : '';
+            tdPaid.textContent = coin ? `${paidText} ${coin}` : paidText;
+
+            const tdFiat = document.createElement('td');
+            const strongFiat = document.createElement('strong');
+            const fiatText = value.value_paid_fiat != null ? String(value.value_paid_fiat) : '';
+            strongFiat.textContent = withFiatSymbols(fiatText, data);
+            tdFiat.appendChild(strongFiat);
+
+            tr.appendChild(tdTime);
+            tr.appendChild(tdPaid);
+            tr.appendChild(tdFiat);
+            frag.appendChild(tr);
+        });
+
+        rowContainer.appendChild(frag);
+    }
+
+    function initUi(panel) {
+        if (uiInitialized.has(panel)) return panelControllers.get(panel);
+        uiInitialized.add(panel);
+
+        let countdownInterval = null;
+        let visibilityHandler = null;
+        const stopCountdown = () => {
+            if (countdownInterval !== null) {
+                clearInterval(countdownInterval);
+                countdownInterval = null;
+            }
+            if (visibilityHandler !== null) {
+                document.removeEventListener('visibilitychange', visibilityHandler);
+                visibilityHandler = null;
+            }
+        };
+
+        let cancelDeadlineMs = null;
+        let cancelWarningShown = false;
+        const updateCancelCountdown = (nowMs) => {
+            if (cancelDeadlineMs === null) return;
+            const cancelBox = panel.querySelector('.ca_notification_cancel');
+            if (!cancelBox) return;
+            const cancelSpan = cancelBox.querySelector('.ca_cancel_timer');
+            if (!cancelSpan) return;
+
+            const now = typeof nowMs === 'number' ? nowMs : Date.now();
+            const remaining = Math.max(0, Math.ceil((cancelDeadlineMs - now) / 1000)) || 0;
+            cancelSpan.setAttribute('data-timestamp', String(remaining));
+
+            if (remaining <= 60) {
+                if (!cancelWarningShown) {
+                    cancelWarningShown = true;
+                    cancelBox.textContent = '';
+                    const strong = document.createElement('strong');
+                    cancelSpan.textContent = cancelBox.getAttribute('data-text') || '';
+                    strong.appendChild(cancelSpan);
+                    cancelBox.appendChild(strong);
+                }
+            } else {
+                const h = String(Math.floor(remaining / 3600)).padStart(2, '0');
+                const m = String(Math.floor((remaining % 3600) / 60)).padStart(2, '0');
+                cancelSpan.textContent = `${h}:${m}`;
+            }
+        };
+
+        const initCancelBox = panel.querySelector('.ca_notification_cancel');
+        const initCancelSpan = initCancelBox ? initCancelBox.querySelector('.ca_cancel_timer') : null;
+        if (initCancelSpan) {
+            const rawCancelSeconds = parseInt(initCancelSpan.getAttribute('data-timestamp'), 10);
+            if (!isNaN(rawCancelSeconds)) {
+                const initNowMs = Date.now();
+                cancelDeadlineMs = initNowMs + Math.max(0, rawCancelSeconds) * 1000;
+                updateCancelCountdown(initNowMs);
+            }
+        }
+
+        if (panel.querySelector('.ca_time_refresh') || initCancelBox) {
+            if (cancelDeadlineMs !== null) {
+                visibilityHandler = () => {
+                    if (document.visibilityState !== 'visible') return;
+                    if (panel.isConnected === false) { stopCountdown(); return; }
+                    if (!panel.querySelector('.ca_time_refresh') && !panel.querySelector('.ca_notification_cancel')) {
+                        stopCountdown();
+                        return;
+                    }
+                    updateCancelCountdown();
+                };
+                document.addEventListener('visibilitychange', visibilityHandler);
+            }
+
+            countdownInterval = setInterval(() => {
+                if (panel.isConnected === false) { stopCountdown(); return; }
+                const timeRefresh = panel.querySelector('.ca_time_refresh');
+                const cancelBox = panel.querySelector('.ca_notification_cancel');
+                if (!timeRefresh && !cancelBox) { stopCountdown(); return; }
+
+                if (timeRefresh) {
+                    const refreshSpan = panel.querySelector('.ca_time_seconds_count');
+                    if (refreshSpan) {
+                        const now = Math.floor(Date.now() / 1000);
+                        let deadline = parseInt(refreshSpan.getAttribute('data-deadline'), 10);
+                        if (isNaN(deadline)) {
+                            // Seed absolute deadline from server-rendered seconds; polls keep it resynced.
+                            deadline = now + Math.max(0, parseInt(refreshSpan.getAttribute('data-seconds'), 10) || 0);
+                            refreshSpan.setAttribute('data-deadline', String(deadline));
+                        }
+                        const refreshTime = Math.max(0, deadline - now);
+                        if (refreshTime <= 0) {
+                            refreshSpan.textContent = '00:00';
+                        } else if (refreshTime <= 30) {
+                            refreshSpan.textContent = refreshSpan.getAttribute('data-soon') || '00:00';
+                        } else {
+                            const h = Math.floor(refreshTime / 3600);
+                            const m = String(Math.floor((refreshTime % 3600) / 60)).padStart(2, '0');
+                            const s = String(Math.floor(refreshTime % 60)).padStart(2, '0');
+                            refreshSpan.textContent = (h > 0 ? `${String(h).padStart(2, '0')}:` : '') + `${m}:${s}`;
+                        }
+                        refreshSpan.setAttribute('data-seconds', String(refreshTime));
+                    }
                 }
 
-                link.classList.toggle('active', !wasActive);
-                if (close) close.classList.toggle('active', wasActive);
-                if (open) open.classList.toggle('active', !wasActive);
+                if (cancelBox) {
+                    updateCancelCountdown();
+                }
+            }, 1000);
+        }
+
+        panel.querySelectorAll('.ca_qrcode_btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                panel.querySelectorAll('.ca_qrcode_btn').forEach((other) => {
+                    other.classList.remove('active');
+                    other.setAttribute('aria-pressed', 'false');
+                });
+                btn.classList.add('active');
+                btn.setAttribute('aria-pressed', 'true');
+                const noValueImg = panel.querySelector('.ca_qrcode.no_value');
+                const valueImg = panel.querySelector('.ca_qrcode.value');
+                const showNoValue = btn.classList.contains('no_value');
+                if (noValueImg) noValueImg.style.display = showNoValue ? '' : 'none';
+                if (valueImg) valueImg.style.display = showNoValue ? 'none' : '';
             });
         });
 
-        all('.ca_copy').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                copyToClipboard(btn.getAttribute('data-tocopy'));
+        panel.querySelectorAll('.ca_copy').forEach((button) => {
+            let feedbackTimer = null;
+            button.addEventListener('click', (e) => {
+                e.preventDefault();
+                const text = button.getAttribute('data-tocopy') || '';
+                const tip = button.querySelector('.ca_tooltip.tip');
+                const success = button.querySelector('.ca_tooltip.success');
 
-                var tip = btn.querySelector('.ca_tooltip.tip');
-                var success = btn.querySelector('.ca_tooltip.success');
-
-                show(success);
-                hide(tip);
-
-                setTimeout(function () {
-                    hide(success);
-                    show(tip);
-                }, 5000);
+                copyText(text).then((copied) => {
+                    if (feedbackTimer !== null) {
+                        clearTimeout(feedbackTimer);
+                        feedbackTimer = null;
+                    }
+                    if (!copied) {
+                        button.classList.remove('is-copied');
+                        if (success) success.style.display = 'none';
+                        if (tip) tip.style.display = '';
+                        return;
+                    }
+                    button.classList.add('is-copied');
+                    if (success) success.style.display = 'block';
+                    if (tip) tip.style.display = 'none';
+                    feedbackTimer = setTimeout(() => {
+                        feedbackTimer = null;
+                        button.classList.remove('is-copied');
+                        if (success) success.style.display = 'none';
+                        if (tip) tip.style.display = '';
+                    }, COPY_FEEDBACK_MS);
+                });
             });
+        });
+
+        const controller = { stopCountdown };
+        panelControllers.set(panel, controller);
+        return controller;
+    }
+
+    function startPolling(panel, rawUrl, uiController) {
+        if (pollerInitialized.has(panel) || typeof rawUrl !== 'string' || rawUrl === '') return;
+        pollerInitialized.add(panel);
+
+        const ajaxUrl = statusUrl(rawUrl);
+        let failures = 0;
+        let stopped = false;
+        let inFlight = false;
+        let pollTimer = null;
+        let stateTimer = null;
+        let currentState = 'waiting';
+
+        const clearStateTimer = () => {
+            if (stateTimer !== null) {
+                clearTimeout(stateTimer);
+                stateTimer = null;
+            }
+        };
+
+        const stopAll = () => {
+            stopped = true;
+            if (pollTimer !== null) {
+                clearTimeout(pollTimer);
+                pollTimer = null;
+            }
+            if (uiController) uiController.stopCountdown();
+        };
+
+        function applyStatus(data) {
+            const waitingPayment = panel.querySelector('.waiting_payment');
+            const waitingNetwork = panel.querySelector('.waiting_network');
+            const paymentDone = panel.querySelector('.payment_done');
+            const paymentsWrapper = panel.querySelector('.ca_payments_wrapper');
+            const paymentPrompt = panel.querySelector('.ca_payment_prompt');
+            const paymentProcessing = panel.querySelector('.ca_payment_processing');
+            const paymentConfirmed = panel.querySelector('.ca_payment_confirmed');
+            const paymentCancelled = panel.querySelector('.ca_payment_cancelled');
+            const progress = panel.querySelector('.ca_progress');
+
+            if (paymentPrompt) {
+                const showPrompt =
+                    data.prompt_order_eligible === true &&
+                    isValidFlag(data.is_paid) && !isTruthyFlag(data.is_paid) &&
+                    isValidFlag(data.cancelled) && !isTruthyFlag(data.cancelled) &&
+                    isValidFlag(data.is_pending) && !isTruthyFlag(data.is_pending) &&
+                    isDisplayAmount(data.remaining) && Number(data.remaining) > 0;
+                paymentPrompt.hidden = !showPrompt;
+            }
+
+            if (isDisplayAmount(data.remaining)) {
+                const remainingStr = String(data.remaining);
+                const valueEl = panel.querySelector('.ca_value');
+                const copyAmountBtn = panel.querySelector('.ca_copy.ca_details_copy');
+                if (valueEl) valueEl.textContent = remainingStr;
+                if (copyAmountBtn) copyAmountBtn.setAttribute('data-tocopy', remainingStr);
+            }
+            // Sent with the currency symbols already around it.
+            if (isDisplayAmount(data.fiat_remaining) || (typeof data.fiat_remaining === 'string' && data.fiat_remaining.trim() !== '')) {
+                const fiatEl = panel.querySelector('.ca_fiat_total');
+                if (fiatEl) fiatEl.textContent = decodeCurrencySymbol(data.fiat_remaining);
+            }
+            if (typeof data.qr_code_value === 'string') {
+                const qrBase64 = data.qr_code_value.trim();
+                const qrImg = panel.querySelector('.ca_qrcode.value');
+                if (qrImg && qrBase64 !== '' && /^[A-Za-z0-9+/=\s]+$/.test(qrBase64)) {
+                    qrImg.setAttribute('src', `data:image/png;base64,${qrBase64}`);
+                }
+            }
+
+            renderHistory(panel, data);
+
+            if (isTruthyFlag(data.is_paid)) {
+                stopAll();
+                clearStateTimer();
+                currentState = 'paid';
+                if (waitingPayment) waitingPayment.classList.add('done');
+                if (waitingNetwork) waitingNetwork.classList.add('done');
+                if (paymentDone) paymentDone.classList.add('done');
+                removeAll(panel, '.ca_loader, .ca_notification_cancel');
+                hideSection(paymentCancelled, 0);
+                stateTimer = setTimeout(() => {
+                    stateTimer = null;
+                    hideSection(paymentsWrapper, SLIDE_MS);
+                    hideSection(paymentProcessing, SLIDE_MS);
+                    showSection(paymentConfirmed, 'block', SLIDE_MS);
+                }, STATE_DELAY_MS);
+                return;
+            }
+
+            if (isTruthyFlag(data.cancelled)) {
+                stopAll();
+                clearStateTimer();
+                currentState = 'cancelled';
+                removeAll(panel, '.ca_loader, .ca_notification_cancel');
+                hideSection(paymentProcessing, 0);
+                hideSection(paymentConfirmed, 0);
+                hideSection(paymentsWrapper, SLIDE_MS);
+                hideSection(progress, SLIDE_MS);
+                hideSection(panel.querySelector('.ca_branding'), SLIDE_MS);
+                showSection(paymentCancelled, 'block', SLIDE_MS);
+                return;
+            }
+
+            if (isTruthyFlag(data.is_pending)) {
+                if (waitingPayment) waitingPayment.classList.add('done');
+                if (waitingNetwork) waitingNetwork.classList.add('done');
+                removeAll(panel, '.ca_loader, .ca_notification_cancel');
+                if (currentState !== 'pending') {
+                    clearStateTimer();
+                    currentState = 'pending';
+                    hideSection(paymentCancelled, 0);
+                    hideSection(paymentConfirmed, 0);
+                    stateTimer = setTimeout(() => {
+                        stateTimer = null;
+                        hideSection(paymentsWrapper, SLIDE_MS);
+                        showSection(paymentProcessing, 'block', SLIDE_MS);
+                    }, STATE_DELAY_MS);
+                }
+                return;
+            }
+
+            if (currentState !== 'waiting') {
+                clearStateTimer();
+                currentState = 'waiting';
+                if (waitingNetwork) waitingNetwork.classList.remove('done');
+                hideSection(paymentProcessing, SLIDE_MS);
+                hideSection(paymentCancelled, 0);
+                hideSection(paymentConfirmed, 0);
+                showSection(paymentsWrapper, '', SLIDE_MS);
+            }
+
+            const minFeeNotice = panel.querySelector('.ca_notification_remaining');
+            if (minFeeNotice) {
+                minFeeNotice.style.display = isTruthyFlag(data.show_min_fee) ? 'block' : 'none';
+            }
+
+            if (
+                isDisplayAmount(data.remaining) &&
+                isDisplayAmount(data.crypto_total) &&
+                Number(data.remaining) !== Number(data.crypto_total) &&
+                isDisplayAmount(data.already_paid) &&
+                isDisplayAmount(data.already_paid_fiat)
+            ) {
+                const receivedNotice = panel.querySelector('.ca_notification_payment_received');
+                if (receivedNotice) receivedNotice.style.display = 'block';
+                removeAll(panel, '.ca_notification_cancel');
+
+                const amountEl = panel.querySelector('.ca_notification_ammount');
+                if (amountEl) {
+                    const coin = data.coin != null ? String(data.coin) : '';
+                    amountEl.textContent = '';
+                    amountEl.appendChild(document.createTextNode(`${data.already_paid}${coin ? ` ${coin}` : ''} (`));
+                    const strong = document.createElement('strong');
+                    strong.textContent = withFiatSymbols(data.already_paid_fiat, data);
+                    amountEl.appendChild(strong);
+                    amountEl.appendChild(document.createTextNode(')'));
+                }
+            }
+
+            const timeRefresh = panel.querySelector('.ca_time_refresh');
+            const secondsSpan = panel.querySelector('.ca_time_seconds_count');
+            if (timeRefresh && secondsSpan && isDisplayAmount(data.counter)) {
+                const counter = Math.max(0, parseInt(data.counter, 10) || 0);
+                secondsSpan.setAttribute('data-deadline', String(Math.floor(Date.now() / 1000) + counter));
+            }
+        }
+
+        // Tell the customer when the store stops answering, so a paid order
+        // doesn't look stuck.
+        const setOffline = (offline) => {
+            const notice = panel.querySelector('.ca_status_offline');
+            if (notice) notice.style.display = offline ? 'block' : 'none';
+        };
+
+        const pollFailed = () => {
+            if (stopped) return;
+            failures += 1;
+            if (failures >= FAILURES_BEFORE_NOTICE) setOffline(true);
+        };
+
+        function scheduleNext(delayMs) {
+            if (stopped) return;
+            if (pollTimer !== null) clearTimeout(pollTimer);
+            pollTimer = setTimeout(() => {
+                pollTimer = null;
+                runPoll();
+            }, delayMs);
+        }
+
+        function runPoll() {
+            if (stopped || inFlight) return;
+            if (panel.isConnected === false) { stopAll(); return; }
+            if (typeof fetch !== 'function') return;
+
+            inFlight = true;
+            const controller = typeof AbortController === 'function' ? new AbortController() : null;
+            let abortTimer = null;
+
+            const fetchOptions = {
+                method: 'GET',
+                credentials: 'same-origin',
+                cache: 'no-store',
+                headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            };
+            if (controller) fetchOptions.signal = controller.signal;
+
+            let fetchPromise;
+            try {
+                fetchPromise = Promise.resolve(fetch(ajaxUrl, fetchOptions));
+            } catch (e) {
+                inFlight = false;
+                pollFailed();
+                scheduleNext(POLL_INTERVAL_MS);
+                return;
+            }
+            fetchPromise.catch(() => {});
+
+            const timeoutPromise = new Promise((_, reject) => {
+                abortTimer = setTimeout(() => {
+                    abortTimer = null;
+                    if (controller) controller.abort();
+                    reject(new Error('timeout'));
+                }, POLL_TIMEOUT_MS);
+            });
+
+            Promise.race([fetchPromise, timeoutPromise])
+                .then((response) => {
+                    if (!response || !response.ok) throw new Error('http');
+                    const jsonPromise = Promise.resolve(response.json());
+                    jsonPromise.catch(() => {});
+                    return Promise.race([jsonPromise, timeoutPromise]);
+                })
+                .then((data) => {
+                    if (stopped) return;
+                    if (!isValidStatusPayload(data)) throw new Error('payload');
+                    failures = 0;
+                    setOffline(false);
+                    applyStatus(data);
+                })
+                .catch(pollFailed)
+                .finally(() => {
+                    if (abortTimer !== null) {
+                        clearTimeout(abortTimer);
+                        abortTimer = null;
+                    }
+                    inFlight = false;
+                    if (!stopped) scheduleNext(POLL_INTERVAL_MS);
+                });
+        }
+
+        scheduleNext(INITIAL_DELAY_MS);
+    }
+
+    // The status address comes from the panel's data-status-url attribute.
+    // check_status(url) is kept for templates overridden before 3.5.0, which
+    // call it inline.
+    function initPanels(fallbackUrl) {
+        document.querySelectorAll('.ca_payment-panel').forEach((panel) => {
+            const uiController = initUi(panel);
+            const url = panel.getAttribute('data-status-url') || fallbackUrl;
+            if (typeof url === 'string' && url !== '') {
+                startPolling(panel, url, uiController);
+            }
         });
     }
 
-    function init() {
-        var panel = first('.ca_payment-panel[data-status-url]');
-
-        bindControls();
-
-        if (first('.ca_time_refresh') || first('.ca_notification_cancel')) {
-            setInterval(tickTimers, 1000);
-        }
-
-        if (panel) {
-            startPolling(panel.getAttribute('data-status-url'));
-        }
+    function whenReady(run) {
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run, { once: true });
+        else run();
     }
 
-    // Kept for templates overridden before 3.5.0, which call this inline.
-    window.check_status = startPolling;
+    window.check_status = (url) => whenReady(() => initPanels(url));
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', init);
-    } else {
-        init();
-    }
+    whenReady(() => initPanels(''));
 })();

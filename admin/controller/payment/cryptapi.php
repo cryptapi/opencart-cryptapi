@@ -273,12 +273,6 @@ class CryptAPI extends \Opencart\System\Engine\Controller
             $data['payment_cryptapi_qrcode'] = $this->config->get('payment_cryptapi_qrcode');
         }
 
-        if (isset($this->request->post['payment_cryptapi_qrcode_default'])) {
-            $data['payment_cryptapi_qrcode_default'] = $this->request->post['payment_cryptapi_qrcode_default'];
-        } else {
-            $data['payment_cryptapi_qrcode_default'] = $this->config->get('payment_cryptapi_qrcode_default');
-        }
-
         if (isset($this->request->post['payment_cryptapi_qrcode_size'])) {
             $data['payment_cryptapi_qrcode_size'] = $this->request->post['payment_cryptapi_qrcode_size'];
         } else {

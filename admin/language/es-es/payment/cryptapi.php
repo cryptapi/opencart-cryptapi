@@ -43,7 +43,6 @@ $_['entry_status'] = 'Estado';
 
 $_['branding'] = 'Mostrar el logo y créditos de CryptAPI debajo del código QR';
 
-$_['qrcode_default'] = 'Mostrar código QR';
 $_['qrcode'] = 'Código QR a mostrar';
 $_['qrcode_size'] = 'Tamaño del código QR';
 $_['qrcode_without_ammount'] = 'Por defecto sin importe';

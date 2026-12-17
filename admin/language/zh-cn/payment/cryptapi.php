@@ -44,7 +44,6 @@ $_['entry_status'] = '状态';
 
 $_['branding'] = '在二维码下方显示 CryptAPI 标志和署名';
 
-$_['qrcode_default'] = '显示二维码';
 $_['qrcode'] = '要显示的二维码';
 $_['qrcode_size'] = '二维码大小';
 $_['qrcode_without_ammount'] = '默认 - 不含金额';
